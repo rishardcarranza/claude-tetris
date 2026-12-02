@@ -3,11 +3,17 @@ name: Claude Issue Triage
 on:
   issues:
     types: [opened, edited]
+  workflow_dispatch:
+    inputs:
+      issue_number:
+        description: 'Número del issue a analizar'
+        required: true
+        type: string
 
 jobs:
   triage:
     # Evita bucles: solo ejecuta en ediciones hechas por usuarios (no por el bot)
-    if: github.event.sender.type == 'User'
+    if: github.event_name == 'workflow_dispatch' || github.event.sender.type == 'User'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -25,10 +31,10 @@ jobs:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
           claude_args: '--allowed-tools "Bash(gh label list:*),Bash(gh label create:*),Bash(gh issue view:*),Bash(gh issue edit:*),Bash(gh issue comment:*)"'
           prompt: |
-            Analiza el issue #${{ github.event.issue.number }} del repositorio ${{ github.repository }} y realiza una triage automática.
+            Analiza el issue #${{ github.event.issue.number || inputs.issue_number }} del repositorio ${{ github.repository }} y realiza una triage automática.
 
             Pasos:
-            1. Usa `gh issue view ${{ github.event.issue.number }}` para leer el título y cuerpo del issue.
+            1. Usa `gh issue view ${{ github.event.issue.number || inputs.issue_number }}` para leer el título y cuerpo del issue.
             2. Usa `gh label list` para ver los labels existentes en el repo.
             3. Lee el código relevante (es un Tetris en vanilla JS: `index.html`, `style.css`, `game.js`) para entender el contexto del problema.
             4. Determina los labels apropiados. Categorías típicas:
@@ -36,7 +42,7 @@ jobs:
                - Área: `gameplay`, `rendering`, `scoring`, `ui`, `controls`
                - Prioridad: `priority: low`, `priority: medium`, `priority: high`
             5. Si algún label necesario no existe, créalo con `gh label create "<nombre>" --description "<desc>" --color "<hex>"`.
-            6. Aplica los labels al issue con `gh issue edit ${{ github.event.issue.number }} --add-label "label1,label2"`.
+            6. Aplica los labels al issue con `gh issue edit ${{ github.event.issue.number || inputs.issue_number }} --add-label "label1,label2"`.
             7. Publica un comentario en el issue con `gh issue comment` que incluya un diagnóstico general en español:
                - Resumen del problema (1-2 líneas).
                - Posible causa o área del código implicada (referencia archivos/funciones relevantes).
