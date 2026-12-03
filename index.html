@@ -40,6 +40,15 @@
             <li><kbd>P</kbd> pausa</li>
           </ul>
         </div>
+
+        <div class="panel-section">
+          <span class="label">TEMA</span>
+          <label class="theme-switch">
+            <input type="checkbox" id="theme-toggle" role="switch" aria-label="Modo claro/oscuro" />
+            <span class="slider"></span>
+            <span id="theme-text">Oscuro</span>
+          </label>
+        </div>
       </aside>
     </div>
 
@@ -52,6 +61,12 @@
     </div>
   </div>
 
+  <script>
+    // Aplica el tema guardado antes de pintar para evitar parpadeo (por defecto: oscuro)
+    try {
+      if (localStorage.getItem('theme') === 'light') document.documentElement.dataset.theme = 'light';
+    } catch (e) {}
+  </script>
   <script src="game.js"></script>
 </body>
 </html>
