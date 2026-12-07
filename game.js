@@ -28,6 +28,12 @@ const PIECES = [
 
 const LINE_SCORES = [0, 100, 300, 500, 800];
 
+const POWERUPS = ['bomb', 'ray', 'tint', 'gravity', 'freeze'];
+const POWERUP_ICONS = { bomb: '💣', ray: '⚡', tint: '🎨', gravity: '⬇', freeze: '❄' };
+const POWERUP_COLOR = '#e0e0e0';
+const POWERUP_EVERY = 10;
+const FREEZE_MS = 5000;
+
 const canvas = document.getElementById('board');
 const ctx = canvas.getContext('2d');
 const nextCanvas = document.getElementById('next-canvas');
@@ -60,12 +66,19 @@ function applyTheme(theme) {
 }
 
 let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId;
+let powerupPending, linesAtLastPowerup, freezeUntil;
 
 function createBoard() {
   return Array.from({ length: ROWS }, () => new Array(COLS).fill(0));
 }
 
 function randomPiece() {
+  if (powerupPending) {
+    powerupPending = false;
+    linesAtLastPowerup = lines;
+    const kind = POWERUPS[Math.floor(Math.random() * POWERUPS.length)];
+    return { type: 'powerup', kind, shape: [[8]], x: Math.floor(COLS / 2), y: 0 };
+  }
   const type = Math.floor(Math.random() * 7) + 1;
   const shape = PIECES[type].map(row => [...row]);
   return { type, shape, x: Math.floor(COLS / 2) - Math.floor(shape[0].length / 2), y: 0 };
@@ -127,7 +140,49 @@ function clearLines() {
     score += (LINE_SCORES[cleared] || 0) * level;
     level = Math.floor(lines / 10) + 1;
     dropInterval = Math.max(100, 1000 - (level - 1) * 90);
+    if (Math.floor(lines / POWERUP_EVERY) > Math.floor(linesAtLastPowerup / POWERUP_EVERY)) {
+      powerupPending = true;
+    }
     updateHUD();
+  }
+}
+
+function applyGravity() {
+  for (let c = 0; c < COLS; c++) {
+    const col = [];
+    for (let r = 0; r < ROWS; r++) if (board[r][c]) col.push(board[r][c]);
+    for (let r = 0; r < ROWS; r++) board[r][c] = 0;
+    for (let i = 0; i < col.length; i++) board[ROWS - col.length + i][c] = col[i];
+  }
+}
+
+function applyPowerup(kind, x, y) {
+  if (kind === 'bomb') {
+    for (let r = y - 1; r <= y + 1; r++)
+      for (let c = x - 1; c <= x + 1; c++)
+        if (r >= 0 && r < ROWS && c >= 0 && c < COLS) board[r][c] = 0;
+    applyGravity();
+    clearLines();
+  } else if (kind === 'ray') {
+    if (y >= 0 && y < ROWS) for (let c = 0; c < COLS; c++) board[y][c] = 0;
+    if (x >= 0 && x < COLS) for (let r = 0; r < ROWS; r++) board[r][x] = 0;
+    applyGravity();
+    clearLines();
+  } else if (kind === 'tint') {
+    const present = new Set();
+    for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (board[r][c]) present.add(board[r][c]);
+    if (present.size) {
+      const arr = [...present];
+      const target = arr[Math.floor(Math.random() * arr.length)];
+      for (let r = 0; r < ROWS; r++) for (let c = 0; c < COLS; c++) if (board[r][c] === target) board[r][c] = 0;
+      applyGravity();
+      clearLines();
+    }
+  } else if (kind === 'gravity') {
+    applyGravity();
+    clearLines();
+  } else if (kind === 'freeze') {
+    freezeUntil = performance.now() + FREEZE_MS;
   }
 }
 
@@ -155,6 +210,11 @@ function softDrop() {
 }
 
 function lockPiece() {
+  if (current.type === 'powerup') {
+    applyPowerup(current.kind, current.x, current.y);
+    spawn();
+    return;
+  }
   merge();
   clearLines();
   spawn();
@@ -178,7 +238,7 @@ function updateHUD() {
 
 function drawBlock(context, x, y, colorIndex, size, alpha) {
   if (!colorIndex) return;
-  const color = COLORS[colorIndex];
+  const color = colorIndex === 8 ? POWERUP_COLOR : COLORS[colorIndex];
   context.globalAlpha = alpha ?? 1;
   context.fillStyle = color;
   context.fillRect(x * size + 1, y * size + 1, size - 2, size - 2);
@@ -186,6 +246,13 @@ function drawBlock(context, x, y, colorIndex, size, alpha) {
   context.fillStyle = themeColors.highlight;
   context.fillRect(x * size + 1, y * size + 1, size - 2, 4);
   context.globalAlpha = 1;
+}
+
+function drawPowerupIcon(context, x, y, size, kind) {
+  context.font = `${Math.floor(size * 0.75)}px serif`;
+  context.textAlign = 'center';
+  context.textBaseline = 'middle';
+  context.fillText(POWERUP_ICONS[kind], (x + 0.5) * size, (y + 0.5) * size);
 }
 
 function drawGrid() {
@@ -214,17 +281,23 @@ function draw() {
     for (let c = 0; c < COLS; c++)
       drawBlock(ctx, c, r, board[r][c], BLOCK);
 
-  // ghost
-  const gy = ghostY();
-  for (let r = 0; r < current.shape.length; r++)
-    for (let c = 0; c < current.shape[r].length; c++)
-      if (current.shape[r][c])
-        drawBlock(ctx, current.x + c, gy + r, current.shape[r][c], BLOCK, 0.2);
+  // ghost (no se dibuja para power-ups)
+  if (current.type !== 'powerup') {
+    const gy = ghostY();
+    for (let r = 0; r < current.shape.length; r++)
+      for (let c = 0; c < current.shape[r].length; c++)
+        if (current.shape[r][c])
+          drawBlock(ctx, current.x + c, gy + r, current.shape[r][c], BLOCK, 0.2);
+  }
 
   // current piece
   for (let r = 0; r < current.shape.length; r++)
     for (let c = 0; c < current.shape[r].length; c++)
       drawBlock(ctx, current.x + c, current.y + r, current.shape[r][c], BLOCK);
+
+  if (current.type === 'powerup') {
+    drawPowerupIcon(ctx, current.x, current.y, BLOCK, current.kind);
+  }
 }
 
 function drawNext() {
@@ -236,6 +309,9 @@ function drawNext() {
   for (let r = 0; r < shape.length; r++)
     for (let c = 0; c < shape[r].length; c++)
       drawBlock(nextCtx, offX + c, offY + r, shape[r][c], NB);
+  if (next.type === 'powerup') {
+    drawPowerupIcon(nextCtx, offX, offY, NB, next.kind);
+  }
 }
 
 function endGame() {
@@ -264,14 +340,18 @@ function loop(ts) {
   if (gameOver) return;
   const dt = ts - lastTime;
   lastTime = ts;
-  dropAccum += dt;
-  if (dropAccum >= dropInterval) {
-    dropAccum = 0;
-    if (!collide(current.shape, current.x, current.y + 1)) {
-      current.y++;
-    } else {
-      lockPiece();
+  if (ts >= freezeUntil) {
+    dropAccum += dt;
+    if (dropAccum >= dropInterval) {
+      dropAccum = 0;
+      if (!collide(current.shape, current.x, current.y + 1)) {
+        current.y++;
+      } else {
+        lockPiece();
+      }
     }
+  } else {
+    dropAccum = 0;
   }
   draw();
   if (!gameOver) animId = requestAnimationFrame(loop);
@@ -287,6 +367,9 @@ function init() {
   dropInterval = 1000;
   dropAccum = 0;
   lastTime = performance.now();
+  powerupPending = false;
+  linesAtLastPowerup = 0;
+  freezeUntil = 0;
   next = randomPiece();
   spawn();
   updateHUD();
