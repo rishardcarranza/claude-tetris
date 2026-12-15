@@ -67,6 +67,7 @@ function applyTheme(theme) {
 
 let board, current, next, score, lines, level, paused, gameOver, lastTime, dropAccum, dropInterval, animId;
 let powerupPending, linesAtLastPowerup, freezeUntil;
+let justResumedUntil = 0;
 
 function createBoard() {
   return Array.from({ length: ROWS }, () => new Array(COLS).fill(0));
@@ -316,7 +317,9 @@ function drawNext() {
 
 function endGame() {
   gameOver = true;
+  paused = false;
   cancelAnimationFrame(animId);
+  pauseMenu.classList.add('hidden');
   overlayTitle.textContent = 'GAME OVER';
   overlayScore.textContent = `Puntuación: ${score.toLocaleString()}`;
   overlay.classList.remove('hidden');
@@ -326,13 +329,15 @@ function togglePause() {
   if (gameOver) return;
   paused = !paused;
   if (!paused) {
+    pauseMenu.classList.add('hidden');
+    showPauseMain();
+    justResumedUntil = performance.now() + 150;
     lastTime = performance.now();
     loop(lastTime);
   } else {
     cancelAnimationFrame(animId);
-    overlayTitle.textContent = 'PAUSA';
-    overlayScore.textContent = '';
-    overlay.classList.remove('hidden');
+    showPauseMain();
+    pauseMenu.classList.remove('hidden');
   }
 }
 
@@ -361,10 +366,10 @@ function init() {
   board = createBoard();
   score = 0;
   lines = 0;
-  level = 1;
+  level = (typeof startLevel === 'number' && startLevel >= 1) ? startLevel : 1;
   paused = false;
   gameOver = false;
-  dropInterval = 1000;
+  dropInterval = Math.max(100, 1000 - (level - 1) * 90);
   dropAccum = 0;
   lastTime = performance.now();
   powerupPending = false;
@@ -374,6 +379,8 @@ function init() {
   spawn();
   updateHUD();
   overlay.classList.add('hidden');
+  pauseMenu.classList.add('hidden');
+  showPauseMain();
   cancelAnimationFrame(animId);
   animId = requestAnimationFrame(loop);
 }
@@ -415,5 +422,76 @@ themeToggle.addEventListener('change', () => {
 let savedTheme = 'dark';
 try { savedTheme = localStorage.getItem('theme') === 'light' ? 'light' : 'dark'; } catch (e) {}
 applyTheme(savedTheme);
+
+// ---- Menú de pausa ----
+const pauseMenu = document.getElementById('pause-menu');
+const pauseMain = document.getElementById('pause-main');
+const pauseControls = document.getElementById('pause-controls');
+const resumeBtn = document.getElementById('resume-btn');
+const pauseRestartBtn = document.getElementById('pause-restart-btn');
+const controlsBtn = document.getElementById('controls-btn');
+const controlsBackBtn = document.getElementById('controls-back-btn');
+const startLevelSelect = document.getElementById('start-level');
+
+let startLevel = 1;
+try {
+  const saved = parseInt(localStorage.getItem('startLevel'), 10);
+  if (saved >= 1 && saved <= 10) startLevel = saved;
+} catch (e) {}
+startLevelSelect.value = String(startLevel);
+
+function showPauseMain() {
+  pauseMain.classList.remove('hidden');
+  pauseControls.classList.add('hidden');
+}
+
+function showPauseControls() {
+  pauseMain.classList.add('hidden');
+  pauseControls.classList.remove('hidden');
+}
+
+startLevelSelect.addEventListener('change', () => {
+  const v = parseInt(startLevelSelect.value, 10);
+  if (v >= 1 && v <= 10) {
+    startLevel = v;
+    try { localStorage.setItem('startLevel', String(v)); } catch (e) {}
+  }
+  startLevelSelect.blur();
+});
+
+resumeBtn.addEventListener('click', () => {
+  resumeBtn.blur();
+  togglePause();
+});
+
+pauseRestartBtn.addEventListener('click', () => {
+  pauseRestartBtn.blur();
+  init();
+});
+
+controlsBtn.addEventListener('click', () => {
+  controlsBtn.blur();
+  showPauseControls();
+});
+
+controlsBackBtn.addEventListener('click', () => {
+  controlsBackBtn.blur();
+  showPauseMain();
+});
+
+// Escape como alias de pausa, y filtro de teclas durante justResumedUntil.
+document.addEventListener('keydown', e => {
+  if (e.code === 'Escape') {
+    togglePause();
+    e.preventDefault();
+    return;
+  }
+  if (performance.now() < justResumedUntil) {
+    if (['ArrowLeft','ArrowRight','ArrowDown','ArrowUp','KeyX','Space'].includes(e.code)) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+    }
+  }
+}, true);
 
 init();
