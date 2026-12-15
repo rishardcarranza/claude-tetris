@@ -238,13 +238,63 @@ function updateHUD() {
 
 function drawBlock(context, x, y, colorIndex, size, alpha) {
   if (!colorIndex) return;
-  const color = colorIndex === 8 ? POWERUP_COLOR : COLORS[colorIndex];
+  const skin = activeSkinObj;
+  const palette = skin.colors || COLORS;
+  const color = colorIndex === 8 ? POWERUP_COLOR : palette[colorIndex];
   context.globalAlpha = alpha ?? 1;
-  context.fillStyle = color;
-  context.fillRect(x * size + 1, y * size + 1, size - 2, size - 2);
-  // highlight
-  context.fillStyle = themeColors.highlight;
-  context.fillRect(x * size + 1, y * size + 1, size - 2, 4);
+  const px = x * size + 1;
+  const py = y * size + 1;
+  const ps = size - 2;
+
+  if (skin.drawMode === 'glow') {
+    context.shadowBlur = 12;
+    context.shadowColor = color;
+    context.fillStyle = color;
+    context.fillRect(px, py, ps, ps);
+    context.shadowBlur = 0;
+    context.shadowColor = 'transparent';
+    context.fillStyle = 'rgba(255,255,255,0.25)';
+    context.fillRect(px, py, ps, 4);
+  } else if (skin.drawMode === 'rounded') {
+    context.fillStyle = color;
+    // simular bordes redondeados con rectángulo central + barras laterales
+    const r = Math.max(2, Math.floor(size * 0.18));
+    context.fillRect(px + r, py, ps - 2 * r, ps);
+    context.fillRect(px, py + r, ps, ps - 2 * r);
+    context.fillRect(px + 1, py + 1, r + 1, r + 1);
+    context.fillRect(px + ps - r - 2, py + 1, r + 1, r + 1);
+    context.fillRect(px + 1, py + ps - r - 2, r + 1, r + 1);
+    context.fillRect(px + ps - r - 2, py + ps - r - 2, r + 1, r + 1);
+    context.fillStyle = 'rgba(255,255,255,0.35)';
+    context.fillRect(px + r, py, ps - 2 * r, 3);
+  } else if (skin.drawMode === 'pixel') {
+    context.fillStyle = color;
+    context.fillRect(px, py, ps, ps);
+    // grilla 3x3 de píxeles para textura
+    const cell = ps / 3;
+    const dark = 'rgba(0,0,0,0.25)';
+    const light = 'rgba(255,255,255,0.25)';
+    const pattern = [
+      [light, 0, dark],
+      [0, light, 0],
+      [dark, 0, light],
+    ];
+    for (let r = 0; r < 3; r++) {
+      for (let c = 0; c < 3; c++) {
+        const t = pattern[r][c];
+        if (!t) continue;
+        context.fillStyle = t;
+        context.fillRect(px + c * cell, py + r * cell, Math.ceil(cell), Math.ceil(cell));
+      }
+    }
+  } else {
+    // flat (retro) — comportamiento original
+    context.fillStyle = color;
+    context.fillRect(px, py, ps, ps);
+    context.fillStyle = themeColors.highlight;
+    context.fillRect(px, py, ps, 4);
+  }
+
   context.globalAlpha = 1;
 }
 
@@ -415,5 +465,64 @@ themeToggle.addEventListener('change', () => {
 let savedTheme = 'dark';
 try { savedTheme = localStorage.getItem('theme') === 'light' ? 'light' : 'dark'; } catch (e) {}
 applyTheme(savedTheme);
+
+// ---- Skins / Temas visuales ----
+const SKINS = {
+  retro: {
+    colors: [null, '#4dd0e1', '#ffd54f', '#ba68c8', '#81c784', '#e57373', '#90caf9', '#ffb74d'],
+    bgCanvas: '',
+    drawMode: 'flat',
+  },
+  neon: {
+    colors: [null, '#00ffff', '#ffff00', '#ff00ff', '#39ff14', '#ff3860', '#2979ff', '#ff9100'],
+    bgCanvas: '#000000',
+    drawMode: 'glow',
+  },
+  pastel: {
+    colors: [null, '#b3e5fc', '#fff9c4', '#e1bee7', '#c8e6c9', '#ffcdd2', '#bbdefb', '#ffe0b2'],
+    bgCanvas: '#fff7fb',
+    drawMode: 'rounded',
+  },
+  pixel: {
+    colors: [null, '#2ec4b6', '#ffbf00', '#8338ec', '#52b788', '#d00000', '#3a86ff', '#fb8500'],
+    bgCanvas: '#1b1b2a',
+    drawMode: 'pixel',
+  },
+};
+
+let activeSkin = 'retro';
+let activeSkinObj = SKINS.retro;
+const skinSelect = document.getElementById('skin-select');
+
+function applySkin(skinName) {
+  if (!SKINS[skinName]) skinName = 'retro';
+  activeSkin = skinName;
+  activeSkinObj = SKINS[skinName];
+  try { localStorage.setItem('skin', skinName); } catch (e) {}
+  const bg = SKINS[skinName].bgCanvas;
+  if (bg) {
+    canvas.style.background = bg;
+    nextCanvas.style.background = bg;
+  } else {
+    canvas.style.background = '';
+    nextCanvas.style.background = '';
+  }
+  if (skinSelect) skinSelect.value = skinName;
+  if (typeof current !== 'undefined' && current) {
+    draw();
+    drawNext();
+  }
+}
+
+if (skinSelect) {
+  skinSelect.addEventListener('change', () => {
+    applySkin(skinSelect.value);
+    skinSelect.blur();
+  });
+}
+
+let savedSkin = 'retro';
+try { savedSkin = localStorage.getItem('skin') || 'retro'; } catch (e) {}
+applySkin(savedSkin);
 
 init();
